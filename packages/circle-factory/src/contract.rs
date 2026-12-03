@@ -98,6 +98,49 @@ fn configure_deployed_circle(
 /// - `Ok(())` on successful initialization
 /// - `Err(FactoryError::InvalidFeeBps)` if fee_bps < 0 or > 10000
 /// - `Err(FactoryError::InvalidConfig)` if `organizer_rate_limit` > 0 and `rate_limit_period_secs` == 0
+/// Validates initialization parameters before mutating factory storage.
+pub(crate) fn validate_init_params(params: &FactoryInitParams) -> Result<(), FactoryError> {
+    if params.fee_bps < 0 || params.fee_bps > 10_000 {
+        return Err(FactoryError::InvalidFeeBps);
+    }
+    if params.organizer_rate_limit > 0 && params.rate_limit_period_secs == 0 {
+        return Err(FactoryError::InvalidConfig);
+    }
+    Ok(())
+}
+
+/// Writes the initial factory configuration and counters into instance storage.
+fn store_init_state(env: &Env, params: &FactoryInitParams) {
+    env.storage().instance().set(&DataKey::Admin, &params.admin);
+    env.storage().instance().set(
+        &DataKey::FeeConfig,
+        &FeeConfig {
+            fee_bps: params.fee_bps,
+            updated_at: env.ledger().timestamp(),
+            updated_by: params.admin.clone(),
+        },
+    );
+    env.storage()
+        .instance()
+        .set(&DataKey::WasmHash, &params.circle_wasm_hash);
+    env.storage().instance().set(&DataKey::CircleCount, &0u32);
+    env.storage().instance().set(
+        &DataKey::RateLimitConfig,
+        &RateLimitConfig {
+            limit: params.organizer_rate_limit,
+            period_secs: params.rate_limit_period_secs,
+        },
+    );
+}
+
+/// Initializes the circle factory using grouped [`FactoryInitParams`].
+pub fn init_with_params(env: &Env, params: &FactoryInitParams) -> Result<(), FactoryError> {
+    params.admin.require_auth();
+    validate_init_params(params)?;
+    store_init_state(env, params);
+    Ok(())
+}
+
 pub fn init(
     env: &Env,
     admin: &Address,
@@ -106,34 +149,14 @@ pub fn init(
     organizer_rate_limit: u32,
     rate_limit_period_secs: u64,
 ) -> Result<(), FactoryError> {
-    admin.require_auth();
-    if fee_bps < 0 || fee_bps > 10_000 {
-        return Err(FactoryError::InvalidFeeBps);
-    }
-    if organizer_rate_limit > 0 && rate_limit_period_secs == 0 {
-        return Err(FactoryError::InvalidConfig);
-    }
-    env.storage().instance().set(&DataKey::Admin, admin);
-    env.storage().instance().set(
-        &DataKey::FeeConfig,
-        &FeeConfig {
-            fee_bps,
-            updated_at: env.ledger().timestamp(),
-            updated_by: admin.clone(),
-        },
-    );
-    env.storage()
-        .instance()
-        .set(&DataKey::WasmHash, circle_wasm_hash);
-    env.storage().instance().set(&DataKey::CircleCount, &0u32);
-    env.storage().instance().set(
-        &DataKey::RateLimitConfig,
-        &RateLimitConfig {
-            limit: organizer_rate_limit,
-            period_secs: rate_limit_period_secs,
-        },
-    );
-    Ok(())
+    let params = FactoryInitParams {
+        admin: admin.clone(),
+        fee_bps,
+        circle_wasm_hash: circle_wasm_hash.clone(),
+        organizer_rate_limit,
+        rate_limit_period_secs,
+    };
+    init_with_params(env, &params)
 }
 
 /// Initializes the factory and its protocol config in one call.

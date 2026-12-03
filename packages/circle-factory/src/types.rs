@@ -72,6 +72,16 @@ pub struct RateLimitConfig {
     pub limit: u32,
     pub period_secs: u64,
 }
+
+#[contracttype]
+#[derive(Clone, Debug)]
+pub struct FactoryInitParams {
+    pub admin: Address,
+    pub fee_bps: i128,
+    pub circle_wasm_hash: BytesN<32>,
+    pub organizer_rate_limit: u32,
+    pub rate_limit_period_secs: u64,
+}
 #[contracterror]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FactoryError {

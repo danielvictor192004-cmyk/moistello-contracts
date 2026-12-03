@@ -53,34 +53,30 @@ pub fn init(env: &Env, admin: &Address) -> Result<(), EscrowError> {
 /// # Deadline Semantics
 /// The deadline for creation is exclusive: `time_lock <= now` is rejected.
 /// This means the swap must have a future deadline at creation time.
-pub fn create_swap(
+/// Validates swap parameters against business rules and returns current ledger timestamp.
+pub(crate) fn validate_swap_params(
     env: &Env,
-    initiator: &Address,
-    responder: &Address,
-    token_a: &Address,
-    token_b: &Address,
-    initiator_amount: i128,
-    responder_amount: i128,
-    hash_lock: BytesN<32>,
-    time_lock: u64,
+    params: &CreateSwapParams,
 ) -> Result<u64, EscrowError> {
-    pause::when_not_paused(env).map_err(|_| EscrowError::ContractPaused)?;
-    let _guard =
-        common::reentrancy::ReentrancyGuard::new(env).map_err(|_| EscrowError::NotInitialized)?;
-    initiator.require_auth();
-
-    if initiator == responder {
+    if params.initiator == params.responder {
         return Err(EscrowError::InvalidSwap);
     }
-    if initiator_amount <= 0 || responder_amount <= 0 {
+    if params.initiator_amount <= 0 || params.responder_amount <= 0 {
         return Err(EscrowError::InvalidAmount);
     }
-
     let now = env.ledger().timestamp();
-    if time_lock <= now {
+    if params.time_lock <= now {
         return Err(EscrowError::TimeLockExpired);
     }
+    Ok(now)
+}
 
+/// Persists a validated swap record, transfers initiator funds into escrow, and emits `SwapCreated`.
+fn persist_and_fund_swap(
+    env: &Env,
+    params: &CreateSwapParams,
+    now: u64,
+) -> Result<u64, EscrowError> {
     let next_id: u64 = env
         .storage()
         .instance()
@@ -88,14 +84,14 @@ pub fn create_swap(
         .unwrap_or(0);
     let swap = SwapRequest {
         id: next_id,
-        initiator: initiator.clone(),
-        responder: responder.clone(),
-        token_a: token_a.clone(),
-        token_b: token_b.clone(),
-        initiator_amount,
-        responder_amount,
-        hash_lock,
-        time_lock,
+        initiator: params.initiator.clone(),
+        responder: params.responder.clone(),
+        token_a: params.token_a.clone(),
+        token_b: params.token_b.clone(),
+        initiator_amount: params.initiator_amount,
+        responder_amount: params.responder_amount,
+        hash_lock: params.hash_lock.clone(),
+        time_lock: params.time_lock,
         status: STATUS_PENDING,
         created_at: now,
     };
@@ -109,31 +105,70 @@ pub fn create_swap(
     env.storage()
         .persistent()
         .set(&DataKey::SwapRequests, &swaps);
-    env.storage()
-        .instance()
-        .set(&DataKey::NextSwapId, &next_id.checked_add(1).ok_or(EscrowError::InvalidAmount)?);
+    env.storage().instance().set(
+        &DataKey::NextSwapId,
+        &next_id.checked_add(1).ok_or(EscrowError::InvalidAmount)?,
+    );
 
     safe_transfer(
         env,
-        token_a,
-        initiator,
+        &params.token_a,
+        &params.initiator,
         &env.current_contract_address(),
-        &initiator_amount,
+        &params.initiator_amount,
     )
     .map_err(map_transfer_error)?;
 
     SwapCreated {
         id: next_id,
+        initiator: params.initiator.clone(),
+        responder: params.responder.clone(),
+        token_a: params.token_a.clone(),
+        token_b: params.token_b.clone(),
+        initiator_amount: params.initiator_amount,
+        responder_amount: params.responder_amount,
+    }
+    .publish(env);
+
+    Ok(next_id)
+}
+
+/// Creates a new escrow swap from a grouped [`CreateSwapParams`] payload.
+pub fn create_swap_with_params(
+    env: &Env,
+    params: &CreateSwapParams,
+) -> Result<u64, EscrowError> {
+    pause::when_not_paused(env).map_err(|_| EscrowError::ContractPaused)?;
+    let _guard =
+        common::reentrancy::ReentrancyGuard::new(env).map_err(|_| EscrowError::NotInitialized)?;
+    params.initiator.require_auth();
+
+    let now = validate_swap_params(env, params)?;
+    persist_and_fund_swap(env, params, now)
+}
+
+pub fn create_swap(
+    env: &Env,
+    initiator: &Address,
+    responder: &Address,
+    token_a: &Address,
+    token_b: &Address,
+    initiator_amount: i128,
+    responder_amount: i128,
+    hash_lock: BytesN<32>,
+    time_lock: u64,
+) -> Result<u64, EscrowError> {
+    let params = CreateSwapParams {
         initiator: initiator.clone(),
         responder: responder.clone(),
         token_a: token_a.clone(),
         token_b: token_b.clone(),
         initiator_amount,
         responder_amount,
-    }
-    .publish(env);
-
-    Ok(next_id)
+        hash_lock,
+        time_lock,
+    };
+    create_swap_with_params(env, &params)
 }
 
 /// Accepts a pending swap by providing the secret that matches the hash lock.

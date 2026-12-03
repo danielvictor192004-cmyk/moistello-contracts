@@ -4,31 +4,33 @@ Purpose: Token staking contract that backs governance vote power. Users stake to
 
 ## Entry points
 
-- `init(admin, token)` — initialize with admin and token contract
-- `stake(user, amount, period_months)` — stake tokens; returns voting power position
-- `top_up(user, amount)` — add tokens to an active stake
-- `unstake(user)` — initiate unstake (starts unbonding period)
-- `claim(user)` — claim tokens after unbonding completes
-- `slash(admin, user, shortfall)` — #523 slash collateral proportional to shortfall; returns amount actually slashed
-- `create_slash_notice(admin, user, amount)` — #467 open a slashing notice period
-- `cancel_slash(admin, user)` — cancel a slash during the notice period
-- `execute_slash(admin, user)` — execute a slash after notice period elapses
-- `update_admin(current_admin, new_admin)` — transfer admin role
-- `set_slash_notice_period(admin, period_seconds)` — set global slash notice period (default 24h)
+Comprehensive caller documentation (authorization, units, storage touched, events, and errors) is documented in [`src/lib.rs`](src/lib.rs).
+
+- [`init(admin, token)`](src/lib.rs) — initialize with admin and token contract
+- [`stake(user, amount, period_months)`](src/lib.rs) — stake tokens; returns voting power position
+- [`top_up(user, amount)`](src/lib.rs) — add tokens to an active stake
+- [`unstake(user)`](src/lib.rs) — initiate unstake (starts unbonding period)
+- [`claim(user)`](src/lib.rs) — claim tokens after unbonding completes
+- [`slash(admin, user, shortfall)`](src/lib.rs) — #523 slash collateral proportional to shortfall; returns amount actually slashed
+- [`create_slash_notice(admin, user, amount)`](src/lib.rs) — #467 open a slashing notice period
+- [`cancel_slash(admin, user)`](src/lib.rs) — cancel a slash during the notice period
+- [`execute_slash(admin, user)`](src/lib.rs) — execute a slash after notice period elapses
+- [`update_admin(current_admin, new_admin)`](src/lib.rs) — transfer admin role
+- [`set_slash_notice_period(admin, period_seconds)`](src/lib.rs) — set global slash notice period (default 24h)
 
 Reads:
-- `get_voting_power(user)` — i128 current voting power
-- `get_stake(user)` — Option<StakePosition>
-- `get_stake_amount(user)` — i128 raw staked amount
-- `get_unbonding(user)` — Option<UnbondingPosition>
-- `get_total_staked()` — i128 total staked across all users
-- `get_all_stakers()` — Vec<Address> all active stakers
-- `get_time_weighted_amount(user)` — i128 time-weighted amount
-- `get_slash_notice_period()` — u64 global notice period
-- `get_slash_notice(user)` — Option<(i128, u64, Address)> active slash notice
+- [`get_voting_power(user)`](src/lib.rs) — i128 current voting power
+- [`get_stake(user)`](src/lib.rs) — Option<StakePosition>
+- [`get_stake_amount(user)`](src/lib.rs) — i128 raw staked amount
+- [`get_unbonding(user)`](src/lib.rs) — Option<UnbondingPosition>
+- [`get_total_staked()`](src/lib.rs) — i128 total staked across all users
+- [`get_all_stakers()`](src/lib.rs) — Vec<Address> all active stakers
+- [`get_time_weighted_amount(user)`](src/lib.rs) — i128 time-weighted amount
+- [`get_slash_notice_period()`](src/lib.rs) — u64 global notice period
+- [`get_slash_notice(user)`](src/lib.rs) — Option<(i128, u64, Address)> active slash notice
 
 Pause:
-- `pause(admin)` / `unpause(admin)` — emergency stop
+- [`pause(admin)`](src/lib.rs) / [`unpause(admin)`](src/lib.rs) — emergency stop
 
 ## Storage keys (DataKey)
 

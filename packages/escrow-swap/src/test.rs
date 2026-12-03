@@ -5,7 +5,7 @@ mod tests {
     use crate as escrow_swap;
     use crate::types::EscrowError;
     use escrow_swap::{EscrowSwap, EscrowSwapArgs};
-    use soroban_sdk::testutils::Address as _;
+    use soroban_sdk::testutils::{Address as _, Ledger as _};
     use soroban_sdk::{Address, BytesN, Env};
 
     fn create_hash_lock(env: &Env) -> BytesN<32> {
@@ -337,5 +337,97 @@ mod tests {
             client.try_accept_swap(&swap_id, &responder, &secret),
             Err(Ok(EscrowError::InsufficientBalance))
         );
+    }
+
+    #[test]
+    fn test_validate_swap_params_rejects_invalid_cases() {
+        let env = Env::default();
+        let addr = Address::generate(&env);
+        let token_a = Address::generate(&env);
+        let token_b = Address::generate(&env);
+        let hash_lock = create_hash_lock(&env);
+
+        let self_swap = crate::types::CreateSwapParams {
+            initiator: addr.clone(),
+            responder: addr.clone(),
+            token_a: token_a.clone(),
+            token_b: token_b.clone(),
+            initiator_amount: 100,
+            responder_amount: 200,
+            hash_lock: hash_lock.clone(),
+            time_lock: env.ledger().timestamp() + 100,
+        };
+        assert_eq!(
+            crate::contract::validate_swap_params(&env, &self_swap),
+            Err(EscrowError::InvalidSwap)
+        );
+
+        let responder = Address::generate(&env);
+        let bad_amount = crate::types::CreateSwapParams {
+            initiator: addr.clone(),
+            responder: responder.clone(),
+            token_a: token_a.clone(),
+            token_b: token_b.clone(),
+            initiator_amount: 0,
+            responder_amount: 200,
+            hash_lock: hash_lock.clone(),
+            time_lock: env.ledger().timestamp() + 100,
+        };
+        assert_eq!(
+            crate::contract::validate_swap_params(&env, &bad_amount),
+            Err(EscrowError::InvalidAmount)
+        );
+
+        env.ledger().with_mut(|li| li.timestamp = 1_000);
+        let expired = crate::types::CreateSwapParams {
+            initiator: addr,
+            responder,
+            token_a,
+            token_b,
+            initiator_amount: 100,
+            responder_amount: 200,
+            hash_lock,
+            time_lock: 1_000,
+        };
+        assert_eq!(
+            crate::contract::validate_swap_params(&env, &expired),
+            Err(EscrowError::TimeLockExpired)
+        );
+    }
+
+    #[test]
+    fn test_create_swap_with_params_succeeds() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let admin = Address::generate(&env);
+        let contract_id = env.register(EscrowSwap, EscrowSwapArgs::__constructor(&admin));
+        let client = escrow_swap::EscrowSwapClient::new(&env, &contract_id);
+
+        let token_a = setup_token(&env, &admin);
+        let token_b = setup_token(&env, &admin);
+
+        let initiator = Address::generate(&env);
+        let responder = Address::generate(&env);
+        let token_a_admin = soroban_sdk::token::StellarAssetClient::new(&env, &token_a);
+        token_a_admin.mint(&initiator, &100_0000000i128);
+
+        let params = crate::types::CreateSwapParams {
+            initiator: initiator.clone(),
+            responder: responder.clone(),
+            token_a,
+            token_b,
+            initiator_amount: 100_0000000i128,
+            responder_amount: 200_0000000i128,
+            hash_lock: create_hash_lock(&env),
+            time_lock: env.ledger().timestamp() + 3600,
+        };
+
+        let swap_id = env.as_contract(&client.address, || {
+            crate::contract::create_swap_with_params(&env, &params).unwrap()
+        });
+        assert_eq!(swap_id, 0);
+        let swap = client.get_swap(&swap_id);
+        assert_eq!(swap.initiator, initiator);
+        assert_eq!(swap.responder, responder);
     }
 }

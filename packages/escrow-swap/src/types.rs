@@ -14,6 +14,19 @@ pub struct SwapRequest {
     pub status: u32,
     pub created_at: u64,
 }
+
+#[contracttype]
+#[derive(Clone, Debug)]
+pub struct CreateSwapParams {
+    pub initiator: Address,
+    pub responder: Address,
+    pub token_a: Address,
+    pub token_b: Address,
+    pub initiator_amount: i128,
+    pub responder_amount: i128,
+    pub hash_lock: BytesN<32>,
+    pub time_lock: u64,
+}
 pub const STATUS_PENDING: u32 = 0;
 pub const STATUS_ACTIVE: u32 = 1;
 pub const STATUS_COMPLETED: u32 = 2;

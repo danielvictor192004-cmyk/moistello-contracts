@@ -533,3 +533,61 @@ fn test_set_fee_config_mirrors_into_propagated_config() {
     assert_eq!(client.get_factory_config().unwrap().fee_bps, 750);
     assert_eq!(client.get_fee_config().fee_bps, 750);
 }
+
+#[test]
+fn test_validate_init_params_rejects_invalid_fee_and_rate_limit() {
+    let env = Env::default();
+    let admin = Address::generate(&env);
+    let wasm_hash = BytesN::from_array(&env, &[7u8; 32]);
+
+    let neg_fee = crate::types::FactoryInitParams {
+        admin: admin.clone(),
+        fee_bps: -1,
+        circle_wasm_hash: wasm_hash.clone(),
+        organizer_rate_limit: 0,
+        rate_limit_period_secs: 0,
+    };
+    assert_eq!(
+        crate::contract::validate_init_params(&neg_fee),
+        Err(FactoryError::InvalidFeeBps)
+    );
+
+    let bad_rate_limit = crate::types::FactoryInitParams {
+        admin,
+        fee_bps: 250,
+        circle_wasm_hash: wasm_hash,
+        organizer_rate_limit: 5,
+        rate_limit_period_secs: 0,
+    };
+    assert_eq!(
+        crate::contract::validate_init_params(&bad_rate_limit),
+        Err(FactoryError::InvalidConfig)
+    );
+}
+
+#[test]
+fn test_init_with_params_persists_state() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let contract_id = env.register(CircleFactory, ());
+    let client = CircleFactoryClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    let wasm_hash = BytesN::from_array(&env, &[9u8; 32]);
+
+    let params = crate::types::FactoryInitParams {
+        admin,
+        fee_bps: 450,
+        circle_wasm_hash: wasm_hash,
+        organizer_rate_limit: 3,
+        rate_limit_period_secs: 3600,
+    };
+
+    env.as_contract(&contract_id, || {
+        crate::contract::init_with_params(&env, &params).unwrap();
+    });
+
+    assert_eq!(client.get_fee_config().fee_bps, 450);
+    assert_eq!(client.get_circle_count(), 0);
+    assert_eq!(client.get_rate_limit_config().limit, 3);
+    assert_eq!(client.get_rate_limit_config().period_secs, 3600);
+}
